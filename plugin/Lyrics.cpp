@@ -1,13 +1,27 @@
+#ifndef NOMINMAX
 #define NOMINMAX
-#include <FFGLSDK.h>
+#endif
+
 #include <windows.h>
-#include <gdiplus.h>
+#include <objidl.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <mutex>
 #include <string>
 #include <vector>
+
+namespace Gdiplus
+{
+    using std::min;
+    using std::max;
+}
+
+#include <gdiplus.h>
+#include <FFGLSDK.h>
+
 using Clock=std::chrono::steady_clock;
 class Lyrics:public CFFGLPlugin {
     std::mutex mutex;
