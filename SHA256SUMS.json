@@ -1,0 +1,12 @@
+{
+  ".github/workflows/build-windows.yml": "ad7ea2cb5752e25d406387ee1bd974eb8216258c59d15d9225ba56689fcbe86b",
+  ".gitignore": "b0bb51568a0d53f165907e6fd62bb1003006aa0561a5318188aedfdd70e93592",
+  "CMakeLists.txt": "c919b045b079a6aeb53fee16fac08a0ff884bb78075fcadd6ee6362fd7595e1a",
+  "README.md": "dec1c0475c3c2ca8c88b0fd44a7d7365d18629a33540b602080b416bc775b2c6",
+  "TUTORIAL_UPLOAD_DAN_BUILD.md": "7128f1723a903068114c085a870a89b10c8e40dc50fec7efc2eea6ccdcc15d55",
+  "controller/JALANKAN.bat": "30a2c9e43814294408a64b92367c14df1978eb6a14ad6749b713404213718297",
+  "controller/lirik_resolume.py": "6a526b924bf39fe190ec0c744491a573a359f6e2e95f65152556db3a0ad6defa",
+  "docs/AUDIO_SYNC.md": "54087ba53e7757c2649228103a0c378f764fdd746dfb1649ee1a57214b5f483e",
+  "examples/contoh.lrc": "f71358332d77d8306414aacde2828c7c8ba4f0f2feb97ef580d6b3329e5ce867",
+  "plugin/Lyrics.cpp": "144eb23e9239b41c151064a2059c45abe0f1f731bbcab3b0acec3bd7602184a4"
+}
