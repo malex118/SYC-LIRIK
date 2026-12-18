@@ -1,6 +1,6 @@
 name: Build Resolume Lyrics Windows
 
-on:
+"on":
   workflow_dispatch:
   push:
     branches:
@@ -49,27 +49,242 @@ jobs:
 
       - name: Install PyInstaller
         run: |
+          $ErrorActionPreference = "Stop"
+
           python -m pip install --upgrade pip
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Upgrade pip gagal."
+          }
 
           python -m pip install "pyinstaller==6.11.1"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Instalasi PyInstaller gagal."
+          }
 
       - name: Check Python syntax
         run: |
+          $ErrorActionPreference = "Stop"
+
           python -m py_compile "$env:CONTROLLER_SOURCE"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Pemeriksaan sintaks Python gagal."
+          }
 
       - name: Build EXE
         run: |
-          python -m PyInstaller `
-            --clean `
-            --noconfirm `
-            --onefile `
-            --windowed `
-            --name LyricsController `
-            "$env:CONTROLLER_SOURCE"
+          $ErrorActionPreference = "Stop"
+          $source = $env:CONTROLLER_SOURCE
 
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ([string]::IsNullOrWhiteSpace($source)) {
+            throw "CONTROLLER_SOURCE belum ditentukan."
+          }
 
-          if
+          if (!(Test-Path $source)) {
+            throw "File source tidak ditemukan: $source"
+          }
+
+          Write-Host "Building controller: $source"
+
+          python -m PyInstaller --clean --noconfirm --onefile --windowed --name LyricsController "$source"
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "PyInstaller gagal dengan exit code $LASTEXITCODE"
+          }
+
+          if (!(Test-Path "dist/LyricsController.exe")) {
+            throw "LyricsController.exe tidak ditemukan setelah build."
+          }
+
+          Write-Host "Build EXE selesai."
+
+      - name: Upload EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LyricsController-Windows-x64
+          path: dist/LyricsController.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  build-dll:
+    name: Build FFGL Plugin DLL
+    runs-on: windows-2022
+    timeout-minutes: 45
+
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check plugin source
+        run: |
+          if (!(Test-Path "plugin/Lyrics.cpp")) {
+            throw "plugin/Lyrics.cpp tidak ditemukan. Upload folder plugin ke root repository."
+          }
+
+      - name: Download FFGL SDK with CMake support
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          New-Item -ItemType Directory -Force external | Out-Null
+
+          if (Test-Path "external/ffgl") {
+            Remove-Item -Recurse -Force "external/ffgl"
+          }
+
+          git clone --depth 1 --branch master https://github.com/resolume/ffgl.git external/ffgl
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Download FFGL SDK gagal."
+          }
+
+          if (!(Test-Path "external/ffgl/CMakeLists.txt")) {
+            throw "SDK tidak menyediakan CMakeLists.txt."
+          }
+
+          Write-Host "FFGL SDK commit:"
+
+          git -C external/ffgl rev-parse HEAD
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Tidak dapat membaca commit SDK."
+          }
+
+      - name: Install static GLEW
+        run: |
+          $ErrorActionPreference = "Stop"
+          $root = $env:VCPKG_INSTALLATION_ROOT
+
+          if ([string]::IsNullOrWhiteSpace($root)) {
+            throw "VCPKG_INSTALLATION_ROOT tidak tersedia pada runner."
+          }
+
+          if (!(Test-Path "$root/vcpkg.exe")) {
+            throw "vcpkg.exe tidak ditemukan: $root"
+          }
+
+          & "$root/vcpkg.exe" install glew:x64-windows-static
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Instalasi GLEW gagal."
+          }
+
+          "VCPKG_ROOT_FOR_BUILD=$root" >> $env:GITHUB_ENV
+
+      - name: Prepare consistent CMake configuration
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $cmakeContent = @'
+          cmake_minimum_required(VERSION 3.24)
+
+          project(PakcolLyrics LANGUAGES CXX)
+
+          if(NOT WIN32)
+            message(FATAL_ERROR "Windows required")
+          endif()
+
+          if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+            message(FATAL_ERROR "64-bit build required")
+          endif()
+
+          set(CMAKE_CXX_STANDARD 17)
+          set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+          set(
+            CMAKE_MSVC_RUNTIME_LIBRARY
+            "MultiThreaded$<$<CONFIG:Debug>:Debug>"
+          )
+
+          set(GLEW_USE_STATIC_LIBS TRUE)
+
+          find_package(GLEW REQUIRED)
+          find_package(OpenGL REQUIRED)
+
+          set(
+            FFGL_BUILD_EXAMPLE_PLUGINS OFF
+            CACHE BOOL "" FORCE
+          )
+
+          add_subdirectory(external/ffgl)
+
+          target_compile_definitions(
+            ffgl-sdk PUBLIC
+            GLEW_STATIC
+          )
+
+          add_library(
+            PakcolLyrics SHARED
+            plugin/Lyrics.cpp
+          )
+
+          target_compile_definitions(
+            PakcolLyrics PRIVATE
+            NOMINMAX
+            WIN32_LEAN_AND_MEAN
+            GLEW_STATIC
+          )
+
+          target_link_libraries(
+            PakcolLyrics PRIVATE
+            ffgl::sdk
+            GLEW::GLEW
+            OpenGL::GL
+            gdi32
+            user32
+            gdiplus
+          )
+
+          if(MSVC)
+            target_link_options(
+              PakcolLyrics PRIVATE
+              "/WHOLEARCHIVE:$<TARGET_FILE:ffgl-sdk>"
+            )
+          endif()
+          '@
+
+          Set-Content -Path CMakeLists.txt -Value $cmakeContent -Encoding utf8
+
+      - name: Configure plugin
+        run: |
+          $ErrorActionPreference = "Stop"
+          $toolchain = "$env:VCPKG_ROOT_FOR_BUILD/scripts/buildsystems/vcpkg.cmake"
+
+          if (!(Test-Path $toolchain)) {
+            throw "Toolchain vcpkg tidak ditemukan: $toolchain"
+          }
+
+          cmake -S . -B build -A x64 "-DCMAKE_TOOLCHAIN_FILE=$toolchain" -DVCPKG_TARGET_TRIPLET=x64-windows-static
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Konfigurasi CMake gagal. Lihat pesan error di atas."
+          }
+
+      - name: Compile plugin DLL
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          cmake --build build --config Release --parallel 2
+
+          if ($LASTEXITCODE -ne 0) {
+            throw "Kompilasi plugin gagal. Lihat pesan compiler di atas."
+          }
+
+          if (!(Test-Path "build/Release/PakcolLyrics.dll")) {
+            throw "PakcolLyrics.dll tidak ditemukan setelah build."
+          }
+
+          Write-Host "Build DLL selesai."
+
+      - name: Upload DLL artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PakcolLyrics-FFGL-Windows-x64
+          path: build/Release/PakcolLyrics.dll
+          if-no-files-found: error
+          retention-days: 14
